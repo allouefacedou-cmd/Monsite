@@ -1,1 +1,341 @@
-<h1>Bonjour !</h1><p>Mon premier site.</p>
+
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DIALLO TRADING</title>
+
+<style>
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+}
+
+body {
+    background: #080d12;
+    color: #f1f5f9;
+    font-family: Arial, sans-serif;
+}
+
+header {
+    background: #101922;
+    padding: 20px;
+    border-bottom: 1px solid #263442;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+}
+
+.logo {
+    color: #20d695;
+    font-size: 21px;
+    font-weight: bold;
+}
+
+.status {
+    color: #20d695;
+    font-size: 12px;
+}
+
+.container {
+    padding: 20px;
+    max-width: 1100px;
+    margin: auto;
+}
+
+h2 {
+    margin: 15px 0;
+}
+
+.balance {
+    background: linear-gradient(135deg, #123b31, #10221f);
+    border: 1px solid #176c50;
+    border-radius: 15px;
+    padding: 25px;
+    margin: 20px 0;
+}
+
+.balance p {
+    color: #b7c8c2;
+    font-size: 14px;
+}
+
+.balance h1 {
+    font-size: 34px;
+    color: #20d695;
+    margin-top: 12px;
+}
+
+.markets {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+    gap: 15px;
+    margin: 20px 0;
+}
+
+.card {
+    background: #111b25;
+    border: 1px solid #263442;
+    padding: 18px;
+    border-radius: 12px;
+}
+
+.card h3 {
+    font-size: 15px;
+    margin-bottom: 12px;
+}
+
+.price {
+    font-size: 19px;
+    font-weight: bold;
+}
+
+.green {
+    color: #20d695;
+}
+
+.red {
+    color: #ff6262;
+}
+
+.chart {
+    background: #111b25;
+    padding: 20px;
+    border-radius: 12px;
+    border: 1px solid #263442;
+    margin-top: 20px;
+}
+
+canvas {
+    width: 100%;
+    height: 220px;
+}
+
+.actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 15px;
+    margin-top: 20px;
+}
+
+button {
+    padding: 15px;
+    border: none;
+    border-radius: 9px;
+    font-size: 16px;
+    font-weight: bold;
+    cursor: pointer;
+}
+
+.buy {
+    background: #16a36d;
+    color: white;
+}
+
+.sell {
+    background: #c44747;
+    color: white;
+}
+
+input, select {
+    width: 100%;
+    background: #111b25;
+    border: 1px solid #263442;
+    padding: 14px;
+    border-radius: 8px;
+    color: white;
+    margin-top: 10px;
+}
+
+footer {
+    text-align: center;
+    color: #718096;
+    padding: 30px;
+    font-size: 12px;
+}
+</style>
+</head>
+
+<body>
+
+<header>
+    <div class="logo">DIALLO TRADING</div>
+    <div class="status">● MODE DÉMO</div>
+</header>
+
+<main class="container">
+
+    <h2>Tableau de bord</h2>
+    <p style="color:#8493a3">Bienvenue sur votre espace de trading.</p>
+
+    <section class="balance">
+        <p>Capital virtuel disponible</p>
+        <h1 id="balance">$10,000.00</h1>
+        <p>Compte de simulation</p>
+    </section>
+
+    <h2>Marchés financiers</h2>
+
+    <section class="markets">
+        <div class="card">
+            <h3>Bitcoin BTC</h3>
+            <div class="price" id="btc">$95,000</div>
+            <p class="green">Simulation</p>
+        </div>
+
+        <div class="card">
+            <h3>Ethereum ETH</h3>
+            <div class="price" id="eth">$3,200</div>
+            <p class="green">Simulation</p>
+        </div>
+
+        <div class="card">
+            <h3>EUR/USD</h3>
+            <div class="price">1.0800</div>
+            <p class="green">Simulation</p>
+        </div>
+    </section>
+
+    <section class="chart">
+        <h2>Graphique du marché</h2>
+        <canvas id="chart"></canvas>
+        <p style="color:#8493a3;font-size:12px">
+            Données entièrement simulées
+        </p>
+    </section>
+
+    <h2>Effectuer une transaction</h2>
+
+    <select id="asset">
+        <option value="BTC">Bitcoin</option>
+        <option value="ETH">Ethereum</option>
+    </select>
+
+    <input type="number" id="amount"
+    placeholder="Montant en dollars" min="1" step="0.01">
+
+    <div class="actions">
+        <button class="buy" onclick="trade('buy')">ACHETER</button>
+        <button class="sell" onclick="trade('sell')">VENDRE</button>
+    </div>
+
+    <h2>Historique</h2>
+    <div class="card" id="history">
+        Aucune transaction pour le moment.
+    </div>
+
+</main>
+
+<footer>
+    © 2026 DIALLO TRADING — Plateforme éducative de simulation.
+    Aucun argent réel n'est utilisé.
+</footer>
+
+<script>
+let balance = 10000;
+let holdings = {BTC: 0, ETH: 0};
+
+const prices = {
+    BTC: 95000,
+    ETH: 3200
+};
+
+function updateBalance() {
+    document.getElementById("balance").textContent =
+        "$" + balance.toLocaleString("en-US", {
+            minimumFractionDigits: 2,
+            maximumFractionDigits: 2
+        });
+}
+
+function trade(type) {
+    const asset = document.getElementById("asset").value;
+    const amount = Number(document.getElementById("amount").value);
+
+    if (!Number.isFinite(amount) || amount <= 0) {
+        alert("Entre un montant valide.");
+        return;
+    }
+
+    const quantity = amount / prices[asset];
+
+    if (type === "buy") {
+        if (amount > balance) {
+            alert("Capital virtuel insuffisant.");
+            return;
+        }
+
+        balance -= amount;
+        holdings[asset] += quantity;
+
+    } else {
+        if (quantity > holdings[asset]) {
+            alert("Tu ne possèdes pas assez de cet actif.");
+            return;
+        }
+
+        balance += amount;
+        holdings[asset] -= quantity;
+    }
+
+    updateBalance();
+
+    const history = document.getElementById("history");
+    const entry = document.createElement("p");
+
+    entry.style.padding = "8px 0";
+    entry.textContent =
+        (type === "buy" ? "ACHAT " : "VENTE ") +
+        asset + " — $" + amount.toFixed(2);
+
+    if (history.textContent.includes("Aucune transaction")) {
+        history.textContent = "";
+    }
+
+    history.prepend(entry);
+
+    document.getElementById("amount").value = "";
+}
+
+const canvas = document.getElementById("chart");
+const ctx = canvas.getContext("2d");
+
+function drawChart() {
+    const width = canvas.clientWidth;
+    const height = canvas.clientHeight;
+    const ratio = window.devicePixelRatio || 1;
+
+    canvas.width = width * ratio;
+    canvas.height = height * ratio;
+    ctx.scale(ratio, ratio);
+
+    ctx.clearRect(0, 0, width, height);
+
+    ctx.strokeStyle = "#20d695";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+
+    for (let i = 0; i < 40; i++) {
+        const x = (i / 39) * width;
+        const y = height * 0.5 +
+            Math.sin(i * 0.7) * 30 +
+            Math.cos(i * 0.3) * 15;
+
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+    }
+
+    ctx.stroke();
+}
+
+updateBalance();
+drawChart();
+
+window.addEventListener("resize", drawChart);
+</script>
+
+</body>
+</html>
+
