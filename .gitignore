@@ -1,0 +1,12 @@
+*.db
+*.sqlite
+*.sqlite3
+sauvegarde/
+sauvegardes/
+.env
+.env.*
+__pycache__/
+*.pyc
+venv/
+.venv/
+stockage_messagerie/
