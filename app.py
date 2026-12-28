@@ -1557,34 +1557,37 @@ AUTH = """
   <input type="hidden" name="csrf_token" value="{{ csrf }}">
 
   {% if register %}
-  <label>Nom</label>
-  <input name="username" placeholder="Ton nom"
-   required maxlength="40">
-  {% endif %}
+  <label>Nom complet</label>
+  <input name="username" type="text"
+   placeholder="Ton nom complet"
+   required maxlength="40" autocomplete="name">
 
-  {% if register %}
-  <input type="hidden" name="auth_method" value="email">
-  <label>Adresse e-mail</label>
-  <input name="identifier" type="email"
-   placeholder="exemple@email.com"
-   required maxlength="254">
+  <input type="hidden" name="auth_method" value="phone">
+  <label>Numéro de téléphone</label>
+  <input name="identifier" type="tel"
+   placeholder="+224 6XX XX XX XX"
+   required maxlength="20" autocomplete="tel">
   {% else %}
   <label>Méthode d'identification</label>
   <select name="auth_method" required>
    <option value="email">Adresse e-mail</option>
-   <option value="phone">Téléphone fictif de test</option>
+   <option value="phone">Téléphone</option>
   </select>
   <label>Identifiant</label>
   <input name="identifier" type="text"
-   placeholder="Adresse e-mail ou TEST-000001"
+   placeholder="E-mail ou numéro de téléphone"
    required maxlength="254">
   {% endif %}
 
   <label>Mot de passe</label>
   <input name="password" type="password"
-   {% if register %}minlength="8"{% endif %} required>
+   {% if register %}minlength="8"{% endif %}
+   required autocomplete="{% if register %}new-password{% else %}current-password{% endif %}">
 
   {% if register %}
+  <label>Confirmer le mot de passe</label>
+  <input name="password_confirm" type="password"
+   minlength="8" required autocomplete="new-password">
   <input type="hidden" name="ref" value="{{ ref }}">
   {% endif %}
 
@@ -1651,104 +1654,114 @@ def home():
         recent_transactions=recent_transactions
     )
 
+
+def normalize_phone(value):
+    value = (value or "").strip()
+    digits = re.sub(r"\D", "", value)
+
+    if len(digits) == 9:
+        return "+224" + digits
+
+    if len(digits) == 12 and digits.startswith("224"):
+        return "+" + digits
+
+    if value.startswith("+") and re.fullmatch(r"\+[1-9][0-9]{7,14}", "+" + digits):
+        return "+" + digits
+
+    return None
+
+
 @app.route("/inscription", methods=["GET", "POST"])
 def inscription():
     message = ""
-    ref = request.args.get("ref", "")
+    ref = request.args.get("ref", "").strip().upper()
 
     if request.method == "POST":
         if not csrf_ok():
-            abort(400)
-
-        username = request.form.get("username", "").strip()
-        auth_method = "email"
-        identifier = request.form.get("identifier", "").strip()
-        password = request.form.get("password", "")
-        ref = request.form.get("ref", "").strip().upper()
-
-        email = None
-        phone = None
-
-        if auth_method == "email":
-            email = identifier.lower()
-            valid_identifier = bool(
-                re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email)
-            )
-        elif auth_method == "phone":
-            phone = identifier.upper()
-            valid_identifier = bool(
-                re.fullmatch(r"TEST-[0-9]{6,12}", phone)
-            )
+            message = "Session expirée. Recharge la page et réessaie."
         else:
-            valid_identifier = False
+            username = request.form.get("username", "").strip()
+            identifier = request.form.get("identifier", "")
+            phone = normalize_phone(identifier)
+            password = request.form.get("password", "")
+            password_confirm = request.form.get("password_confirm", "")
+            ref = request.form.get("ref", "").strip().upper()
 
-        if not username or len(username) > 40:
-            message = "Nom invalide."
-        elif not valid_identifier:
-            message = (
-                "Adresse e-mail invalide."
-                if auth_method == "email"
-                else "Identifiant de test invalide. Exemple : TEST-000001."
-            )
-        elif len(password) < 8:
-            message = "Le mot de passe doit contenir au moins 8 caractères."
-        else:
-            try:
-                with connect_db() as db:
-                    cursor = db.execute("""
-                        INSERT INTO users(
-                            username, email, phone, auth_method,
-                            password, balance
-                        )
-                        VALUES(?,?,?,?,?,1.0)
-                    """, (
-                        username, email, phone, auth_method,
-                        generate_password_hash(password)
-                    ))
+            if not username or len(username) > 40:
+                message = "Entre un nom valide."
+            elif not phone:
+                message = "Entre un numéro valide, par exemple +224 6XX XX XX XX."
+            elif len(password) < 8:
+                message = "Le mot de passe doit contenir au moins 8 caractères."
+            elif password != password_confirm:
+                message = "Les deux mots de passe ne correspondent pas."
+            else:
+                try:
+                    with connect_db() as db:
+                        cursor = db.execute("""
+                            INSERT INTO users(
+                                username, email, phone, auth_method,
+                                password, balance
+                            )
+                            VALUES(?, NULL, ?, 'phone', ?, 1.0)
+                        """, (
+                            username,
+                            phone,
+                            generate_password_hash(password)
+                        ))
 
-                    new_id = cursor.lastrowid
-                    referred_by = None
+                        new_id = cursor.lastrowid
+                        referred_by = None
 
-                    if ref:
-                        sponsor = db.execute("""
-                            SELECT user_id FROM profiles
-                            WHERE referral_code=?
-                        """, (ref,)).fetchone()
+                        if ref:
+                            sponsor = db.execute("""
+                                SELECT user_id FROM profiles
+                                WHERE referral_code=?
+                            """, (ref,)).fetchone()
 
-                        if sponsor and sponsor["user_id"] != new_id:
-                            referred_by = sponsor["user_id"]
+                            if sponsor and sponsor["user_id"] != new_id:
+                                referred_by = sponsor["user_id"]
 
-                    code = secrets.token_hex(4).upper()
+                        code = secrets.token_hex(6).upper()
 
-                    db.execute("""
-                        INSERT INTO profiles(user_id,referral_code,referred_by)
-                        VALUES(?,?,?)
-                    """, (new_id, code, referred_by))
+                        db.execute("""
+                            INSERT INTO profiles(
+                                user_id, referral_code, referred_by
+                            )
+                            VALUES(?,?,?)
+                        """, (new_id, code, referred_by))
 
-                    db.execute("""
-                        INSERT INTO notifications(user_id,title,content)
-                        VALUES(?,?,?)
-                    """, (
-                        new_id,
-                        "🎁 BONUS DE BIENVENUE",
-                        "Félicitations ! Vous avez reçu 1,00 USD de bonus 虚拟 de bienvenue (non convertible et non 可提取) sur votre portefeuille."
-                    ))
+                        db.execute("""
+                            INSERT INTO notifications(
+                                user_id, title, content
+                            )
+                            VALUES(?,?,?)
+                        """, (
+                            new_id,
+                            "Bienvenue sur AKIRA FINANCE",
+                            "Votre compte de démonstration a été créé avec succès. Votre solde est virtuel et sans valeur monétaire réelle."
+                        ))
 
-                return redirect("/connexion")
+                    return redirect("/connexion?inscription=ok")
 
-            except sqlite3.IntegrityError:
-                message = "Cet identifiant est déjà utilisé."
+                except sqlite3.IntegrityError:
+                    message = "Ce numéro de téléphone possède déjà un compte."
+                except sqlite3.Error:
+                    app.logger.exception("Erreur SQLite pendant l'inscription")
+                    message = "Impossible de créer le compte actuellement. Réessaie plus tard."
 
     return page(
         "Inscription", AUTH,
         heading="Créer un compte",
-        message=message, register=True, ref=ref
+        message=message,
+        register=True,
+        ref=ref
     )
 
 
 @app.route("/connexion", methods=["GET", "POST"])
 def connexion():
-    message = ""
+    message = "Ton compte a été créé. Tu peux maintenant te connecter." if request.args.get("inscription") == "ok" else ""
 
     if request.method == "POST":
         if not csrf_ok():
@@ -1770,13 +1783,17 @@ def connexion():
                     """, (identifier,)).fetchone()
 
         elif auth_method == "phone":
-            identifier = identifier.upper()
-            if re.fullmatch(r"TEST-[0-9]{6,12}", identifier):
+            if re.fullmatch(r"TEST-[0-9]{6,12}", identifier.upper()):
+                phone = identifier.upper()
+            else:
+                phone = normalize_phone(identifier)
+
+            if phone:
                 with connect_db() as db:
                     user = db.execute("""
                         SELECT * FROM users
                         WHERE auth_method='phone' AND phone=?
-                    """, (identifier,)).fetchone()
+                    """, (phone,)).fetchone()
 
         if user and check_password_hash(user["password"], password):
             if user["is_suspended"]:
