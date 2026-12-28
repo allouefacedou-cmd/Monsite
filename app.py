@@ -52,6 +52,32 @@ def connect_db():
 def init_db():
     with connect_db() as db:
         db.execute("""
+            CREATE TABLE IF NOT EXISTS users (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                username TEXT NOT NULL,
+                email TEXT UNIQUE,
+                phone TEXT UNIQUE,
+                auth_method TEXT NOT NULL DEFAULT 'email',
+                password TEXT NOT NULL,
+                balance REAL NOT NULL DEFAULT 10000,
+                is_suspended INTEGER NOT NULL DEFAULT 0,
+                last_login TEXT,
+                login_count INTEGER NOT NULL DEFAULT 0,
+                CHECK (
+                    (auth_method='email'
+                     AND email IS NOT NULL
+                     AND length(trim(email)) > 0
+                     AND phone IS NULL)
+                    OR
+                    (auth_method='phone'
+                     AND phone IS NOT NULL
+                     AND length(trim(phone)) > 0
+                     AND email IS NULL)
+                )
+            )
+        """)
+
+        db.execute("""
             CREATE TABLE IF NOT EXISTS profiles (
                 user_id INTEGER PRIMARY KEY,
                 avatar TEXT DEFAULT '',
