@@ -10,3 +10,12 @@ __pycache__/
 venv/
 .venv/
 stockage_messagerie/
+
+app_ancienne.py
+app_avant_*
+app_backup_*
+app_sauvegarde_*
+*.db
+*.sqlite3
+.env
+__pycache__/
