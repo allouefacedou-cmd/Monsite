@@ -19,3 +19,30 @@ app_sauvegarde_*
 *.sqlite3
 .env
 __pycache__/
+
+# Fichiers temporaires et sauvegardes locales
+*.backup*
+app_ancienne.py
+app_avant_*.py
+app_backup_*.py
+app_sauvegarde_*.py
+ajouter_*.py
+corriger_*.py
+installer_*.py
+modifier_*.py
+retirer_*.py
+uniformiser_*.py
+verifier_*.py
+chinois_avertissements.py
+devise_usd.py
+harmoniser_akira.py
+historique_retrait.py
+migration.py
+nettoyer_texte.py
+audit_akira.zip
+compte.html
+inviter.html
+trading.html
+tore index.html
+templates/
+app.py.avant_*

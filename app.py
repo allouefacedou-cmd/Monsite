@@ -7,6 +7,9 @@ from markupsafe import Markup
 from werkzeug.security import generate_password_hash, check_password_hash
 import sqlite3
 import os
+import hashlib
+import hmac
+import time
 import secrets
 import sys
 import re
@@ -24,6 +27,7 @@ if not app.secret_key:
 
 app.config.update(
     SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SECURE=os.environ.get("RENDER") == "true",
     SESSION_COOKIE_SAMESITE="Lax",
     MAX_CONTENT_LENGTH=20 * 1024 * 1024
 )
@@ -220,6 +224,16 @@ def init_db():
                 admin_id INTEGER,
                 created_at TEXT DEFAULT CURRENT_TIMESTAMP,
                 processed_at TEXT
+            )
+        """)
+
+
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS login_attempts (
+                identifier_hash TEXT PRIMARY KEY,
+                failures INTEGER NOT NULL DEFAULT 0,
+                locked_until INTEGER NOT NULL DEFAULT 0,
+                last_attempt INTEGER NOT NULL DEFAULT 0
             )
         """)
 
@@ -453,6 +467,59 @@ def csrf_ok():
     supplied = request.form.get("csrf_token", "")
     expected = session.get("csrf_token", "")
     return bool(expected) and secrets.compare_digest(supplied, expected)
+
+
+def login_attempt_key(auth_method, identifier):
+    value = f"{auth_method}:{identifier.strip().casefold()}"
+    return hmac.new(
+        app.secret_key.encode(),
+        value.encode(),
+        hashlib.sha256
+    ).hexdigest()
+
+
+def login_is_locked(key):
+    now = int(time.time())
+    with connect_db() as db:
+        row = db.execute(
+            "SELECT locked_until FROM login_attempts WHERE identifier_hash=?",
+            (key,)
+        ).fetchone()
+    return bool(row and row["locked_until"] > now)
+
+
+def record_login_failure(key):
+    now = int(time.time())
+    with connect_db() as db:
+        db.execute("BEGIN IMMEDIATE")
+        row = db.execute(
+            "SELECT failures, locked_until, last_attempt FROM login_attempts WHERE identifier_hash=?",
+            (key,)
+        ).fetchone()
+
+        if row and row["locked_until"] > now:
+            return
+
+        failures = row["failures"] + 1 if row and row["locked_until"] == 0 and now - row["last_attempt"] <= 900 else 1
+        locked_until = now + 300 if failures >= 5 else 0
+
+        db.execute("""
+            INSERT INTO login_attempts
+                (identifier_hash, failures, locked_until, last_attempt)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT(identifier_hash) DO UPDATE SET
+                failures=excluded.failures,
+                locked_until=excluded.locked_until,
+                last_attempt=excluded.last_attempt
+        """, (key, failures, locked_until, now))
+
+
+def clear_login_failures(key):
+    with connect_db() as db:
+        db.execute(
+            "DELETE FROM login_attempts WHERE identifier_hash=?",
+            (key,)
+        )
 
 
 def require_login():
@@ -1742,7 +1809,10 @@ def inscription():
                             "Votre compte de démonstration a été créé avec succès. Votre solde est virtuel et sans valeur monétaire réelle."
                         ))
 
-                    return redirect("/connexion?inscription=ok")
+                    session.clear()
+                    session["user_id"] = new_id
+                    session["csrf_token"] = secrets.token_urlsafe(32)
+                    return redirect("/")
 
                 except sqlite3.IntegrityError:
                     message = "Ce numéro de téléphone possède déjà un compte."
@@ -1770,10 +1840,23 @@ def connexion():
         auth_method = request.form.get("auth_method", "")
         identifier = request.form.get("identifier", "").strip()
         password = request.form.get("password", "")
+        if auth_method == "email":
+            identifier = identifier.lower()
+            normalized_identifier = identifier
+        elif auth_method == "phone":
+            if re.fullmatch(r"TEST-[0-9]{6,12}", identifier.upper()):
+                normalized_identifier = identifier.upper()
+            else:
+                normalized_identifier = normalize_phone(identifier) or identifier
+        else:
+            normalized_identifier = identifier.casefold()
+
+        attempt_key = login_attempt_key(auth_method, normalized_identifier)
+        locked = login_is_locked(attempt_key)
 
         user = None
 
-        if auth_method == "email":
+        if not locked and auth_method == "email":
             identifier = identifier.lower()
             if re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", identifier):
                 with connect_db() as db:
@@ -1782,7 +1865,7 @@ def connexion():
                         WHERE auth_method='email' AND email=?
                     """, (identifier,)).fetchone()
 
-        elif auth_method == "phone":
+        elif not locked and auth_method == "phone":
             if re.fullmatch(r"TEST-[0-9]{6,12}", identifier.upper()):
                 phone = identifier.upper()
             else:
@@ -1795,7 +1878,9 @@ def connexion():
                         WHERE auth_method='phone' AND phone=?
                     """, (phone,)).fetchone()
 
-        if user and check_password_hash(user["password"], password):
+        if locked:
+            message = "Trop de tentatives. Réessaie dans quelques minutes."
+        elif user and check_password_hash(user["password"], password):
             if user["is_suspended"]:
                 message = "Ce compte est temporairement suspendu."
             else:
@@ -1807,11 +1892,13 @@ def connexion():
                         WHERE id=?
                     """, (user["id"],))
 
+                clear_login_failures(attempt_key)
                 session.clear()
                 session["user_id"] = user["id"]
                 session["csrf_token"] = secrets.token_urlsafe(32)
                 return redirect("/")
         else:
+            record_login_failure(attempt_key)
             message = "Identifiant, méthode ou mot de passe incorrect."
 
     return page(
